@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiểm tra mapping test – production</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/java.min.js"></script>
+<style>
+  :root { --bd:#d9dde3; --mut:#5f6b7a; --ok:#1a7f37; --bad:#c62828; --unk:#b26a00; --acc:#2457c5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#1f2328; height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--bd); background:#f6f8fa; }
+  header h1 { font-size:15px; margin:0 8px 0 0; }
+  header input[type=text] { padding:4px 6px; border:1px solid var(--bd); border-radius:4px; width:150px; }
+  button, select { font:inherit; padding:4px 10px; border:1px solid var(--bd); border-radius:4px; background:#fff; cursor:pointer; }
+  button:hover { border-color:#9aa4b2; }
+  .prog { flex:1; min-width:160px; display:flex; align-items:center; gap:8px; color:var(--mut); }
+  .bar { flex:1; height:8px; background:#e6e9ee; border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--acc); width:0; }
+  main { flex:1; display:flex; min-height:0; }
+  #list { width:250px; border-right:1px solid var(--bd); overflow:auto; }
+  #list .it { padding:6px 10px; border-bottom:1px solid #eef0f3; cursor:pointer; font-size:12.5px; display:flex; gap:6px; align-items:flex-start; }
+  #list .it:hover { background:#f3f6fb; }
+  #list .it.cur { background:#e7eefc; }
+  #list .dot { width:9px; height:9px; border-radius:50%; margin-top:5px; flex:none; background:#cfd5dd; }
+  .dot.ok { background:var(--ok); } .dot.bad { background:var(--bad); } .dot.unk { background:var(--unk); }
+  #list .nm { word-break:break-all; }
+  #list .rp { color:var(--mut); font-size:11.5px; }
+  #view { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .meta { padding:8px 14px; border-bottom:1px solid var(--bd); display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:13px; }
+  .meta b { color:var(--mut); font-weight:600; }
+  .meta code { word-break:break-all; }
+  .panes { flex:1; display:flex; min-height:0; }
+  .pane { flex:1; display:flex; flex-direction:column; min-width:0; border-right:1px solid var(--bd); }
+  .pane:last-child { border-right:0; }
+  .ph { padding:6px 10px; background:#f6f8fa; border-bottom:1px solid var(--bd); display:flex; gap:8px; align-items:center; font-weight:600; }
+  .ph .sp { flex:1; }
+  .ph label { font-weight:400; color:var(--mut); font-size:12.5px; }
+  .code { flex:1; overflow:auto; margin:0; font-size:12.5px; }
+  .code pre { margin:0; }
+  .code code.hljs { padding:10px; min-height:100%; }
+  mark { background:#fff3a3; }
+  .decide { padding:10px 14px; border-top:1px solid var(--bd); display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:#fbfcfd; }
+  .decide .q { font-weight:600; }
+  .decide button.sel.ok { background:var(--ok); color:#fff; border-color:var(--ok); }
+  .decide button.sel.bad { background:var(--bad); color:#fff; border-color:var(--bad); }
+  .decide button.sel.unk { background:var(--unk); color:#fff; border-color:var(--unk); }
+  .decide input[type=text] { padding:4px 6px; border:1px solid var(--bd); border-radius:4px; }
+  #fix { width:260px; } #note { flex:1; min-width:180px; }
+  .chk { display:flex; align-items:center; gap:4px; color:var(--mut); }
+  .hint { color:var(--mut); font-size:12px; width:100%; }
+  .empty { padding:40px; color:var(--mut); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kiểm tra mapping test → production</h1>
+  <input id="checker" type="text" placeholder="Tên người kiểm tra">
+  <select id="filter">
+    <option value="all">Tất cả</option>
+    <option value="todo">Chưa kiểm tra</option>
+    <option value="bad">Sai</option>
+    <option value="unk">Không chắc</option>
+    <option value="ok">Đúng</option>
+  </select>
+  <div class="prog"><span id="progtxt">0/0</span><div class="bar"><div id="progbar"></div></div></div>
+  <button id="btnExport" title="Tải kết quả về máy">Xuất CSV</button>
+  <button id="btnImport" title="Nạp lại kết quả đã xuất trước đó">Nạp CSV</button>
+  <input id="fileImport" type="file" accept=".csv" hidden>
+</header>
+<main>
+  <nav id="list"></nav>
+  <section id="view"><div class="empty">Đang tải dữ liệu…</div></section>
+</main>
+
+<script src="data/index.js"></script>
+<script>
+// Phân công: ?from=1&to=500 chỉ hiện các mục có id trong khoảng này
+const QS = new URLSearchParams(location.search);
+const FROM = +QS.get('from') || 1, TO = +QS.get('to') || Infinity;
+const DATA = (window.MAPPING_INDEX || []).filter(d => d.id >= FROM && d.id <= TO);
+
+// mã nguồn nằm trong data/chunk_XXXX.js, chỉ tải khi cần
+const CODE = {}, LOADING = {};
+window.MAPPING_CHUNK = (n, payload) => { Object.assign(CODE, payload); if (LOADING[n]) LOADING[n].resolve(); };
+function loadChunk(n) {
+  if (!LOADING[n]) {
+    let res, rej; const p = new Promise((a, b) => { res = a; rej = b; });
+    LOADING[n] = {promise: p, resolve: res};
+    const sc = document.createElement('script');
+    sc.src = 'data/chunk_' + String(n).padStart(4, '0') + '.js';
+    sc.onerror = () => { delete LOADING[n]; rej(new Error('không tải được ' + sc.src)); };
+    document.head.appendChild(sc);
+  }
+  return LOADING[n].promise;
+}
+async function getCode(d) {
+  if (!CODE[d.id]) await loadChunk(d.chunk);
+  // tải trước chunk kế tiếp để chuyển mục nhanh hơn
+  const nx = DATA[DATA.indexOf(d) + 1]; if (nx && nx.chunk !== d.chunk) loadChunk(nx.chunk).catch(() => {});
+  return CODE[d.id];
+}
+const ALL = window.MAPPING_INDEX || [];
+const KEY = 'mapcheck:' + ALL.length + ':' + (ALL[0] ? ALL[0].testCase : '');
+let state = {};          // id -> {decision, fix, note, checker, time}
+let cur = 0;             // index in DATA
+
+// ---------- lưu trữ ----------
+function load() {
+  try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { state = {}; }
+  try { document.getElementById('checker').value = localStorage.getItem('mapcheck:checker') || ''; } catch (e) {}
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+// ---------- tiện ích ----------
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function cls(d) { return d === 'Đúng' ? 'ok' : d === 'Sai' ? 'bad' : d === 'Không chắc' ? 'unk' : ''; }
+function methodName(tc) { const p = tc.split('.'); return p[p.length - 1]; }
+function className(tc) { const p = tc.split('.'); return p.length > 1 ? p[p.length - 2] : ''; }
+function fileName(p) { return (p || '').split('/').pop(); }
+function hl(code) {
+  try { return hljs.highlight(code, {language: 'java', ignoreIllegals: true}).value; }
+  catch (e) { return esc(code); }
+}
+
+// ---------- danh sách ----------
+function visible() {
+  const f = document.getElementById('filter').value;
+  return DATA.map((d, i) => i).filter(i => {
+    const s = state[DATA[i].id];
+    if (f === 'all') return true;
+    if (f === 'todo') return !s || !s.decision;
+    return s && cls(s.decision) === f;
+  });
+}
+function renderList() {
+  const el = document.getElementById('list');
+  el.innerHTML = visible().map(i => {
+    const d = DATA[i], s = state[d.id] || {};
+    return `<div class="it ${i === cur ? 'cur' : ''}" data-i="${i}">
+      <span class="dot ${cls(s.decision)}"></span>
+      <div><div class="nm">#${d.id} ${esc(className(d.testCase))}.${esc(methodName(d.testCase))}</div>
+      <div class="rp">${esc(d.repo)}</div></div></div>`;
+  }).join('') || '<div class="empty">Không có mục nào.</div>';
+  const c = el.querySelector('.cur'); if (c) c.scrollIntoView({block: 'nearest'});
+  const done = DATA.filter(d => state[d.id] && state[d.id].decision).length;
+  document.getElementById('progtxt').textContent = `${done}/${DATA.length} đã kiểm tra`;
+  document.getElementById('progbar').style.width = DATA.length ? (100 * done / DATA.length) + '%' : 0;
+}
+
+// ---------- chi tiết ----------
+function renderView() {
+  const v = document.getElementById('view');
+  if (!DATA.length) { v.innerHTML = '<div class="empty">Không có dữ liệu. Hãy tạo thư mục data bằng prepare_data.py.</div>'; return; }
+  const d = DATA[cur], s = state[d.id] || {};
+  v.innerHTML = `
+    <div class="meta">
+      <b>Mục</b><span>#${d.id} (${cur + 1}/${DATA.length}) &nbsp;·&nbsp; project <code>${esc(d.repo)}</code></span>
+      <b>Test case</b><code>${esc(d.testCase)}</code>
+      <b>File test</b><code>${esc(d.testPath)}</code>
+      <b>Production</b><code>${esc(d.prodPath)}</code>
+    </div>
+    <div class="panes">
+      <div class="pane">
+        <div class="ph">Test: <span>${esc(methodName(d.testCase))}</span><span class="sp"></span>
+          <label><input type="checkbox" id="showClass"> cả lớp test</label></div>
+        <div class="code" id="testCode"></div>
+      </div>
+      <div class="pane">
+        <div class="ph">Production: <span>${esc(fileName(d.prodPath))}</span><span class="sp"></span>
+          <label><input type="checkbox" id="mark" checked> tô tên được test gọi</label></div>
+        <div class="code" id="prodCode"></div>
+      </div>
+    </div>
+    <div class="decide">
+      <span class="q">Production class này có đúng là lớp được test case kiểm thử không?</span>
+      <button data-d="Đúng" class="${s.decision === 'Đúng' ? 'sel ok' : ''}">Đúng (1)</button>
+      <button data-d="Sai" class="${s.decision === 'Sai' ? 'sel bad' : ''}">Sai (2)</button>
+      <button data-d="Không chắc" class="${s.decision === 'Không chắc' ? 'sel unk' : ''}">Không chắc (3)</button>
+      <span class="chk"><input type="checkbox" id="checked" ${s.decision ? 'checked' : ''} disabled> checked</span>
+      <input id="fix" type="text" placeholder="Nếu sai: lớp production đúng là…" value="${esc(s.fix)}">
+      <input id="note" type="text" placeholder="Ghi chú" value="${esc(s.note)}">
+      <button id="prev">← Trước (P)</button><button id="next">Tiếp (N) →</button>
+      <div class="hint">Phím tắt: 1/2/3 chọn kết quả, N/P chuyển mục. Kết quả tự lưu trong trình duyệt này; bấm “Xuất CSV” để gửi lại.</div>
+    </div>`;
+  drawCode();
+  v.querySelectorAll('.decide button[data-d]').forEach(b => b.onclick = () => decide(b.dataset.d));
+  document.getElementById('showClass').onchange = drawCode;
+  document.getElementById('mark').onchange = drawCode;
+  document.getElementById('fix').oninput = e => setField('fix', e.target.value);
+  document.getElementById('note').oninput = e => setField('note', e.target.value);
+  document.getElementById('prev').onclick = () => go(-1);
+  document.getElementById('next').onclick = () => go(1);
+}
+
+// tô các tên (định danh viết hoa/thường) xuất hiện trong test method lên lớp production
+function identifiers(code) {
+  const kw = new Set('public private protected static final void new return if else for while try catch throw throws class int long double float boolean char byte short null true false this super import package assert assertEquals assertTrue assertFalse assertNotNull assertNull assertThat fail Test Before After String Object var'.split(' '));
+  const ids = new Set();
+  (code.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) || []).forEach(w => { if (!kw.has(w)) ids.add(w); });
+  return ids;
+}
+async function drawCode() {
+  const d = DATA[cur];
+  const tc = document.getElementById('testCode'), pc = document.getElementById('prodCode');
+  if (!CODE[d.id]) { tc.innerHTML = pc.innerHTML = '<div class="empty">Đang tải mã nguồn…</div>'; }
+  let c;
+  try { c = await getCode(d); } catch (e) { tc.innerHTML = pc.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+  if (DATA[cur] !== d || !document.getElementById('testCode')) return;   // đã chuyển sang mục khác
+  d.testMethod = c.testMethod; d.testClass = c.testClass; d.prodClass = c.prodClass;
+  const full = document.getElementById('showClass').checked;
+  const testSrc = full || !d.testMethod ? d.testClass : d.testMethod;
+  document.getElementById('testCode').innerHTML = `<pre><code class="hljs language-java">${hl(testSrc)}</code></pre>`;
+  let prod = hl(d.prodClass);
+  if (document.getElementById('mark').checked) {
+    const ids = identifiers(d.testMethod || '');
+    if (ids.size) {
+      const re = new RegExp('(?<![\\w&])(' + [...ids].map(x => x.replace(/[$]/g, '\\$')).join('|') + ')(?![\\w;])', 'g');
+      // chỉ thay trong phần chữ, không đụng vào thẻ HTML
+      prod = prod.replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => tag ? tag : txt.replace(re, '<mark>$1</mark>'));
+    }
+  }
+  document.getElementById('prodCode').innerHTML = `<pre><code class="hljs language-java">${prod}</code></pre>`;
+  document.getElementById('testCode').scrollTop = 0;
+  document.getElementById('prodCode').scrollTop = 0;
+}
+
+function entry(id) {
+  if (!state[id]) state[id] = {decision: '', fix: '', note: '', checker: '', time: ''};
+  return state[id];
+}
+function stamp(e) {
+  e.checker = document.getElementById('checker').value.trim();
+  e.time = new Date().toISOString();
+}
+function decide(dec) {
+  const e = entry(DATA[cur].id);
+  e.decision = e.decision === dec ? '' : dec;   // bấm lại để bỏ chọn
+  stamp(e); save(); renderList();
+  const keepFocus = dec === 'Sai';
+  renderView();
+  if (keepFocus) document.getElementById('fix').focus();
+  else if (e.decision) setTimeout(() => go(1), 150);
+}
+function setField(f, val) { const e = entry(DATA[cur].id); e[f] = val; stamp(e); save(); }
+function go(step) {
+  const vis = visible(); if (!vis.length) return;
+  let k = vis.indexOf(cur);
+  k = k < 0 ? 0 : Math.min(vis.length - 1, Math.max(0, k + step));
+  cur = vis[k]; renderList(); renderView();
+}
+
+// ---------- CSV ----------
+const COLS = ['id','repo_key','testCase_norm','test_class_code_path','production_code_path','checked','decision','correct_production_class','note','checker','time'];
+function csvCell(v) { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function exportCSV() {
+  const rows = [COLS.join(',')];
+  DATA.forEach(d => {
+    const s = state[d.id] || {};
+    rows.push([d.id, d.repo, d.testCase, d.testPath, d.prodPath, s.decision ? 1 : 0, s.decision || '', s.fix || '', s.note || '', s.checker || '', s.time || ''].map(csvCell).join(','));
+  });
+  const blob = new Blob(['\ufeff' + rows.join('\r\n')], {type: 'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  const who = (document.getElementById('checker').value.trim() || 'ketqua').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  a.href = URL.createObjectURL(blob); a.download = `mapping_check_${who}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+    else if (c !== '\r') f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+function importCSV(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    const rows = parseCSV(String(r.result).replace(/^\ufeff/, ''));
+    const h = rows.shift() || [];
+    const ix = n => h.indexOf(n);
+    const byKey = {}; DATA.forEach(d => byKey[d.repo + '||' + d.testCase] = d.id);
+    let n = 0;
+    rows.forEach(c => {
+      const id = byKey[c[ix('repo_key')] + '||' + c[ix('testCase_norm')]];
+      if (!id || !c[ix('decision')]) return;
+      state[id] = {decision: c[ix('decision')], fix: c[ix('correct_production_class')] || '', note: c[ix('note')] || '', checker: c[ix('checker')] || '', time: c[ix('time')] || ''};
+      n++;
+    });
+    save(); renderList(); renderView();
+    alert(`Đã nạp ${n} kết quả.`);
+  };
+  r.readAsText(file, 'utf-8');
+}
+
+// ---------- khởi động ----------
+load();
+document.getElementById('checker').oninput = e => { try { localStorage.setItem('mapcheck:checker', e.target.value); } catch (err) {} };
+document.getElementById('filter').onchange = () => { const v = visible(); if (v.length && !v.includes(cur)) cur = v[0]; renderList(); renderView(); };
+document.getElementById('list').onclick = e => { const it = e.target.closest('.it'); if (it) { cur = +it.dataset.i; renderList(); renderView(); } };
+document.getElementById('btnExport').onclick = exportCSV;
+document.getElementById('btnImport').onclick = () => document.getElementById('fileImport').click();
+document.getElementById('fileImport').onchange = e => { if (e.target.files[0]) importCSV(e.target.files[0]); e.target.value = ''; };
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ('123nNpP'.includes(e.key) || e.key === 'ArrowRight' || e.key === 'ArrowLeft') e.preventDefault();
+  if (e.key === '1') decide('Đúng');
+  else if (e.key === '2') decide('Sai');
+  else if (e.key === '3') decide('Không chắc');
+  else if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') go(1);
+  else if (e.key === 'p' || e.key === 'P' || e.key === 'ArrowLeft') go(-1);
+});
+const firstTodo = DATA.findIndex(d => !(state[d.id] && state[d.id].decision));
+cur = firstTodo >= 0 ? firstTodo : 0;
+renderList(); renderView();
+</script>
+</body>
+</html>
